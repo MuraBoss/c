@@ -1,0 +1,87 @@
+{
+  "expo": {
+    "name": "chiMMi",
+    "slug": "chimmi-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1a1a2e"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.chimmi.app",
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "remote-notification",
+          "fetch"
+        ],
+        "NSCameraUsageDescription": "Allow chiMMi to access your camera to capture photos and videos.",
+        "NSPhotoLibraryUsageDescription": "Allow chiMMi to access your photos to share memories.",
+        "NSMicrophoneUsageDescription": "Allow chiMMi to access your microphone for voice notes and audio content.",
+        "NSLocationWhenInUseUsageDescription": "Allow chiMMi to access your location to show nearby events and content.",
+        "NSUserNotificationsUsageDescription": "Allow chiMMi to send you notifications about live matches and updates."
+      },
+      "backgroundMode": [
+        "remote-notification",
+        "fetch"
+      ]
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1a1a2e"
+      },
+      "package": "com.chimmi.app",
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "RECEIVE_BOOT_COMPLETED",
+        "FOREGROUND_SERVICE",
+        "WAKE_LOCK"
+      ],
+      "useNextNotificationsApi": true,
+      "allowBackup": true,
+      "enableProguardInReleaseBuilds": true
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow chiMMi to access your camera to capture photos and videos."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow chiMMi to access your photos to share memories.",
+          "savePhotosPermission": "Allow chiMMi to save photos to your gallery."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow chiMMi to access your microphone for voice notes and audio content."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#8a2be2",
+          "sounds": ["./assets/notification-sound.wav"],
+          "mode": "production"
+        }
+      ]
+    ]
+  }
+}

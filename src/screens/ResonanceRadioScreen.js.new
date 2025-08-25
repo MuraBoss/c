@@ -1,0 +1,729 @@
+import React, { useState, useCallback, useRef } from 'react';
+import { 
+  View, 
+  Text, 
+  ScrollView, 
+  StyleSheet, 
+  TouchableOpacity, 
+  Dimensions, 
+  ActivityIndicator, 
+  RefreshControl,
+  Animated,
+  FlatList,
+  ImageBackground,
+  SafeAreaView,
+  Image,
+  Easing
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+import { useAudioPlayer } from '../contexts/AudioPlayerContext';
+import { useAuth } from '../contexts/AuthContext';
+import { useMusicLibrary } from '../hooks/useMusicLibrary';
+
+const { width } = Dimensions.get('window');
+const SPACING = 15;
+
+// Mood data with colors and icons
+const MOODS = [
+  { id: 'happy', name: 'Happy', emoji: '😊', color: '#FFD700' },
+  { id: 'energetic', name: 'Energetic', emoji: '⚡', color: '#FF6B6B' },
+  { id: 'chill', name: 'Chill', emoji: '🌿', color: '#4CAF50' },
+  { id: 'focused', name: 'Focused', emoji: '🎯', color: '#2196F3' },
+  { id: 'relaxed', name: 'Relaxed', emoji: '🌊', color: '#00BCD4' },
+  { id: 'romantic', name: 'Romantic', emoji: '💖', color: '#E91E63' },
+  { id: 'adventurous', name: 'Adventurous', emoji: '🌄', color: '#FF9800' },
+  { id: 'nostalgic', name: 'Nostalgic', emoji: '🕰️', color: '#9C27B0' },
+];
+
+// Section types
+const SECTIONS = {
+  TRENDING: 'trending',
+  RECENT: 'recent',
+  RECOMMENDED: 'recommended'
+};
+
+const ResonanceRadioScreen = ({ navigation }) => {
+  // Refs
+  const flatListRef = useRef(null);
+  const scrollX = useRef(new Animated.Value(0)).current;
+  const rotateAnim = useRef(new Animated.Value(0)).current;
+  
+  // State
+  const [selectedMood, setSelectedMood] = useState(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState('trending');
+  
+  // Get current user and player state
+  const { currentUser } = useAuth();
+  const { 
+    currentTrack, 
+    isPlaying, 
+    isLoading, 
+    position, 
+    duration, 
+    playTrack, 
+    pauseTrack, 
+    resumeTrack,
+    seekTo 
+  } = useAudioPlayer();
+  
+  // Get music library data
+  const { 
+    tracks = [], 
+    loading = false, 
+    error = null,
+    refreshLibrary = () => {},
+    filterBySection = () => [],
+    filterByMood = () => [],
+    recordPlay = () => {},
+    toggleFavorite = () => {}
+  } = useMusicLibrary?.() || {};
+  
+  // Filter tracks based on active tab and selected mood
+  const getFilteredTracks = useCallback(() => {
+    let filteredTracks = [];
+    
+    if (selectedMood) {
+      filteredTracks = filterByMood(selectedMood);
+    } else {
+      filteredTracks = filterBySection(
+        activeTab === 'trending' ? SECTIONS.TRENDING :
+        activeTab === 'recent' ? SECTIONS.RECENT :
+        SECTIONS.RECOMMENDED
+      );
+    }
+    
+    return filteredTracks;
+  }, [tracks, selectedMood, activeTab, filterByMood, filterBySection]);
+  
+  const filteredTracks = getFilteredTracks();
+  
+  // Handle refresh
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshLibrary(selectedMood);
+    } catch (error) {
+      console.error('Refresh error:', error);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refreshLibrary, selectedMood]);
+  
+  // Handle mood selection
+  const handleMoodSelect = (moodId) => {
+    setSelectedMood(prevMood => prevMood === moodId ? null : moodId);
+    
+    // Scroll to top when changing mood
+    if (flatListRef.current) {
+      flatListRef.current.scrollToOffset({ animated: true, offset: 0 });
+    }
+  };
+  
+  // Handle track press
+  const handleTrackPress = useCallback((track) => {
+    recordPlay(track.id);
+    // Navigate to player screen or play in mini-player
+    console.log('Playing track:', track.title);
+  }, [recordPlay]);
+  
+  // Format duration from seconds to MM:SS
+  const formatDuration = (seconds) => {
+    if (!seconds) return '0:00';
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = Math.floor(seconds % 60);
+    return `${minutes}:${remainingSeconds < 10 ? '0' : ''}${remainingSeconds}`;
+  };
+  
+  // Format time for progress display
+  const formatTime = (timeInSeconds) => {
+    const minutes = Math.floor(timeInSeconds / 60);
+    const seconds = Math.floor(timeInSeconds % 60);
+    return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  };
+  
+  // Handle play/pause
+  const handlePlayPause = useCallback(() => {
+    if (!currentTrack) return;
+    
+    if (isPlaying) {
+      pauseTrack();
+    } else {
+      if (position === duration) {
+        // Restart if at the end
+        seekTo(0);
+      }
+      resumeTrack();
+    }
+  }, [currentTrack, isPlaying, pauseTrack, position, duration, resumeTrack, seekTo]);
+  
+  // Get mood color by ID
+  const getMoodColor = (moodId) => {
+    const mood = MOODS.find(m => m.id === moodId);
+    return mood ? mood.color : '#FFFFFF';
+  };
+  
+  // Render mood item
+  const renderMoodItem = ({ item }) => {
+    const isSelected = selectedMood === item.id;
+    const scale = scrollX.interpolate({
+      inputRange: [
+        (item.id - 2) * 100,
+        (item.id - 1) * 100,
+        item.id * 100,
+      ],
+      outputRange: [0.9, 1.1, 0.9],
+      extrapolate: 'clamp',
+    });
+    
+    return (
+      <TouchableOpacity
+        onPress={() => handleMoodSelect(item.id)}
+        style={[
+          styles.moodItem,
+          { 
+            backgroundColor: isSelected ? `${item.color}33` : 'rgba(255, 255, 255, 0.1)',
+            borderColor: isSelected ? item.color : 'transparent',
+          }
+        ]}
+        activeOpacity={0.7}
+      >
+        <Animated.View style={{ transform: [{ scale }] }}>
+          <Text style={[styles.moodEmoji, { color: item.color }]}>
+            {item.emoji}
+          </Text>
+        </Animated.View>
+        <Text style={[styles.moodText, { color: isSelected ? '#fff' : '#aaa' }]}>
+          {item.name}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+  
+  // Render track item
+  const renderTrackItem = ({ item }) => (
+    <TouchableOpacity 
+      style={styles.trackItem}
+      onPress={() => handleTrackPress(item)}
+      activeOpacity={0.8}
+    >
+      <View style={styles.trackArtworkContainer}>
+        {item.artwork ? (
+          <Image 
+            source={{ uri: item.artwork }} 
+            style={styles.trackArtwork}
+            resizeMode="cover"
+          />
+        ) : (
+          <View style={[styles.trackArtwork, styles.artworkPlaceholder]}>
+            <Ionicons name="musical-notes" size={32} color="#fff" />
+          </View>
+        )}
+        
+        {item.explicit && (
+          <View style={styles.explicitBadge}>
+            <Text style={styles.explicitText}>E</Text>
+          </View>
+        )}
+      </View>
+      
+      <View style={styles.trackInfo}>
+        <Text style={styles.trackTitle} numberOfLines={1}>
+          {item.title}
+        </Text>
+        <Text style={styles.trackArtist} numberOfLines={1}>
+          {item.artist}
+        </Text>
+        <View style={styles.trackMeta}>
+          <Text style={styles.trackDuration}>
+            {formatDuration(item.duration)}
+          </Text>
+          <Text style={styles.trackMood}>
+            {item.mood} • {item.genre}
+          </Text>
+        </View>
+      </View>
+      
+      <TouchableOpacity 
+        style={styles.favoriteButton}
+        onPress={() => toggleFavorite(item.id)}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      >
+        <Ionicons 
+          name={item.isFavorite ? 'heart' : 'heart-outline'} 
+          size={24} 
+          color={item.isFavorite ? '#FF4081' : '#888'}
+        />
+      </TouchableOpacity>
+    </TouchableOpacity>
+  );
+  
+  // Render loading state
+  const renderLoading = () => (
+    <View style={styles.centerContainer}>
+      <ActivityIndicator size="large" color="#8a2be2" />
+      <Text style={styles.loadingText}>Loading tracks...</Text>
+    </View>
+  );
+  
+  // Render error state
+  const renderError = () => (
+    <View style={styles.centerContainer}>
+      <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
+      <Text style={styles.errorText}>Failed to load tracks</Text>
+      <TouchableOpacity 
+        style={styles.retryButton}
+        onPress={handleRefresh}
+      >
+        <Text style={styles.retryButtonText}>Try Again</Text>
+      </TouchableOpacity>
+    </View>
+  );
+  
+  // Render empty state
+  const renderEmpty = () => (
+    <View style={styles.centerContainer}>
+      <Ionicons name="musical-notes-outline" size={48} color="#888" />
+      <Text style={styles.emptyText}>No tracks found</Text>
+      <Text style={styles.emptySubtext}>Try changing your mood or check back later</Text>
+    </View>
+  );
+  
+  // Animation for the play button
+  const rotate = rotateAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg']
+  });
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <LinearGradient
+        colors={['#0f0c29', '#302b63', '#24243e']}
+        style={styles.background}
+      >
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.title}>Resonance Radio</Text>
+            <Text style={styles.subtitle}>
+              {selectedMood 
+                ? `Mood: ${MOODS.find(m => m.id === selectedMood)?.name || 'Custom'}`
+                : 'Discover music that matches your vibe'}
+            </Text>
+          </View>
+        </View>
+        
+        {/* Mood Selector */}
+        <View style={styles.moodSelectorContainer}>
+          <Text style={styles.sectionTitle}>How are you feeling?</Text>
+          <Animated.FlatList
+            horizontal
+            data={MOODS}
+            renderItem={renderMoodItem}
+            keyExtractor={item => item.id}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.moodList}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+              { useNativeDriver: true }
+            )}
+            scrollEventThrottle={16}
+          />
+        </View>
+        
+        {/* Tabs */}
+        {!selectedMood && (
+          <View style={styles.tabContainer}>
+            {['trending', 'recent', 'recommended'].map((tab) => (
+              <TouchableOpacity
+                key={tab}
+                style={[
+                  styles.tab,
+                  activeTab === tab && styles.activeTab
+                ]}
+                onPress={() => setActiveTab(tab)}
+              >
+                <Text 
+                  style={[
+                    styles.tabText,
+                    activeTab === tab && styles.activeTabText
+                  ]}
+                >
+                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+        
+        {/* Track List */}
+        <View style={styles.trackListContainer}>
+          {loading ? (
+            renderLoading()
+          ) : error ? (
+            renderError()
+          ) : filteredTracks.length === 0 ? (
+            renderEmpty()
+          ) : (
+            <FlatList
+              ref={flatListRef}
+              data={filteredTracks}
+              renderItem={renderTrackItem}
+              keyExtractor={(item) => item.id}
+              refreshControl={
+                <RefreshControl
+                  refreshing={isRefreshing}
+                  onRefresh={handleRefresh}
+                  colors={['#8a2be2']}
+                  tintColor="#8a2be2"
+                />
+              }
+              contentContainerStyle={styles.trackList}
+              ListFooterComponent={<View style={{ height: 100 }} />}
+            />
+          )}
+        </View>
+        
+        {/* Now Playing Bar */}
+        {currentTrack && (
+          <TouchableOpacity 
+            style={styles.nowPlayingBar}
+            onPress={() => navigation.navigate('Player', { track: currentTrack })}
+            activeOpacity={0.9}
+          >
+            <View style={styles.nowPlayingArtwork}>
+              {currentTrack.artwork ? (
+                <Image 
+                  source={{ uri: currentTrack.artwork }} 
+                  style={styles.nowPlayingImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={[styles.nowPlayingImage, styles.artworkPlaceholder]}>
+                  <Ionicons name="musical-notes" size={24} color="#fff" />
+                </View>
+              )}
+            </View>
+            
+            <View style={styles.nowPlayingInfo}>
+              <Text style={styles.nowPlayingTitle} numberOfLines={1}>
+                {currentTrack.title}
+              </Text>
+              <Text style={styles.nowPlayingArtist} numberOfLines={1}>
+                {currentTrack.artist}
+              </Text>
+              
+              <View style={styles.progressBarContainer}>
+                <View style={styles.progressBarBackground}>
+                  <Animated.View 
+                    style={[
+                      styles.progressBarFill,
+                      { 
+                        width: duration > 0 
+                          ? `${(position / duration) * 100}%` 
+                          : '0%' 
+                      }
+                    ]} 
+                  />
+                </View>
+                <View style={styles.timeContainer}>
+                  <Text style={styles.timeText}>
+                    {formatTime(position)}
+                  </Text>
+                  <Text style={styles.timeText}>
+                    {formatTime(duration)}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            
+            <TouchableOpacity 
+              style={styles.playPauseButton}
+              onPress={handlePlayPause}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons 
+                  name={isPlaying ? 'pause' : 'play'} 
+                  size={24} 
+                  color="#fff" 
+                />
+              )}
+            </TouchableOpacity>
+          </TouchableOpacity>
+        )}
+      </LinearGradient>
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  background: {
+    flex: 1,
+  },
+  header: {
+    padding: SPACING * 2,
+    paddingBottom: SPACING,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#fff',
+    fontFamily: 'Inter-Bold',
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#aaa',
+    marginTop: 4,
+    fontFamily: 'Inter-Medium',
+  },
+  moodSelectorContainer: {
+    paddingHorizontal: SPACING,
+    marginBottom: SPACING,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#fff',
+    marginBottom: SPACING,
+    fontFamily: 'Inter-SemiBold',
+  },
+  moodList: {
+    paddingHorizontal: SPACING / 2,
+  },
+  moodItem: {
+    padding: SPACING,
+    borderRadius: 12,
+    marginRight: SPACING,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    minWidth: 100,
+  },
+  moodEmoji: {
+    fontSize: 28,
+    marginBottom: 6,
+  },
+  moodText: {
+    fontSize: 14,
+    fontWeight: '500',
+    fontFamily: 'Inter-Medium',
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: SPACING,
+    marginBottom: SPACING,
+  },
+  tab: {
+    paddingHorizontal: SPACING,
+    paddingVertical: SPACING / 2,
+    borderRadius: 20,
+    marginRight: SPACING / 2,
+  },
+  activeTab: {
+    backgroundColor: 'rgba(138, 43, 226, 0.2)',
+  },
+  tabText: {
+    color: '#aaa',
+    fontWeight: '500',
+    fontFamily: 'Inter-Medium',
+  },
+  activeTabText: {
+    color: '#8a2be2',
+  },
+  trackListContainer: {
+    flex: 1,
+  },
+  trackList: {
+    padding: SPACING,
+  },
+  trackItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: SPACING,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 12,
+    padding: SPACING,
+  },
+  trackArtworkContainer: {
+    position: 'relative',
+    marginRight: SPACING,
+  },
+  trackArtwork: {
+    width: 60,
+    height: 60,
+    borderRadius: 8,
+  },
+  artworkPlaceholder: {
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  explicitBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderRadius: 8,
+    width: 16,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  explicitText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  trackInfo: {
+    flex: 1,
+    marginRight: SPACING,
+  },
+  trackTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 2,
+    fontFamily: 'Inter-SemiBold',
+  },
+  trackArtist: {
+    color: '#aaa',
+    fontSize: 14,
+    marginBottom: 4,
+    fontFamily: 'Inter-Regular',
+  },
+  trackMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  trackDuration: {
+    color: '#8a2be2',
+    fontSize: 12,
+    marginRight: 8,
+    fontFamily: 'Inter-Medium',
+  },
+  trackMood: {
+    color: '#888',
+    fontSize: 12,
+    fontFamily: 'Inter-Regular',
+  },
+  favoriteButton: {
+    padding: 8,
+  },
+  centerContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING * 2,
+  },
+  loadingText: {
+    color: '#fff',
+    marginTop: SPACING,
+    fontFamily: 'Inter-Medium',
+  },
+  errorText: {
+    color: '#FF6B6B',
+    fontSize: 16,
+    marginTop: SPACING,
+    textAlign: 'center',
+    fontFamily: 'Inter-SemiBold',
+  },
+  retryButton: {
+    marginTop: SPACING,
+    paddingHorizontal: SPACING * 2,
+    paddingVertical: SPACING / 2,
+    backgroundColor: 'rgba(138, 43, 226, 0.2)',
+    borderRadius: 20,
+  },
+  retryButtonText: {
+    color: '#8a2be2',
+    fontFamily: 'Inter-SemiBold',
+  },
+  emptyText: {
+    color: '#fff',
+    fontSize: 18,
+    marginTop: SPACING,
+    fontFamily: 'Inter-SemiBold',
+  },
+  emptySubtext: {
+    color: '#888',
+    marginTop: SPACING / 2,
+    textAlign: 'center',
+    fontFamily: 'Inter-Regular',
+  },
+  nowPlayingBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(30, 30, 60, 0.95)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: SPACING,
+  },
+  nowPlayingArtwork: {
+    marginRight: SPACING,
+  },
+  nowPlayingImage: {
+    width: 50,
+    height: 50,
+    borderRadius: 8,
+  },
+  nowPlayingInfo: {
+    flex: 1,
+  },
+  nowPlayingTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: 'Inter-SemiBold',
+  },
+  nowPlayingArtist: {
+    color: '#aaa',
+    fontSize: 14,
+    marginTop: 2,
+    fontFamily: 'Inter-Regular',
+  },
+  progressBarContainer: {
+    marginTop: 6,
+  },
+  progressBarBackground: {
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#8a2be2',
+  },
+  timeContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  timeText: {
+    color: '#888',
+    fontSize: 10,
+    fontFamily: 'Inter-Regular',
+  },
+  playPauseButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(138, 43, 226, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: SPACING,
+  },
+});
+
+export default ResonanceRadioScreen;
